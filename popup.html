@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Instagram Follower Checker</title>
+    <!-- Took help inof Chatgpt to style as I haven't remembered all syntax -->
+    <style>
+        :root {
+            --accent-start: #4776e6;
+            --accent-end: #8e54e9;
+            --accent-solid: #5b6cf0;
+            --bg: #eef0f7;
+            --card-bg: #ffffff;
+            --row-bg: #f4f5fa;
+            --row-bg-hover: #eaecf7;
+            --text-main: #24262e;
+            --text-muted: #8b8fa3;
+            --tab-inactive-bg: #e7e9f3;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+            text-align: center;
+            margin: 0;
+            padding: 0;
+            width: 340px;
+            min-width: 340px;
+            background: var(--bg);
+            color: var(--text-main);
+            overflow-x: hidden;
+        }
+
+        .container {
+            padding: 16px 14px 0;
+            background: transparent;
+        }
+
+        /* ---------- Start / loading states ---------- */
+
+        /* No padding here on purpose: #start-screen's children (#instruction, #logo-button,
+           #loading) are hidden one-by-one by popup.js, never the container itself. Padding on
+           the container would stay reserved as empty space even once every child is hidden —
+           so the spacing lives on the children instead, and disappears along with them. */
+        #start-screen {
+            padding: 0;
+        }
+
+        #instruction {
+            padding-top: 26px;
+            font-size: 14.5px;
+            font-weight: 600;
+            margin-bottom: 18px;
+            color: var(--text-main);
+        }
+
+        #logo-button {
+            background: var(--card-bg);
+            border: none;
+            border-radius: 50%;
+            cursor: pointer;
+            padding: 14px;
+            margin-bottom: 22px;
+            box-shadow: 0 6px 18px rgba(88, 84, 233, 0.18);
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+
+        #logo-button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 22px rgba(88, 84, 233, 0.26);
+        }
+
+        #logo-button img {
+            width: 46px;
+            height: 46px;
+            display: block;
+        }
+
+        #loading {
+            display: none;
+            font-size: 14px;
+            font-weight: 500;
+            color: var(--text-muted);
+            padding: 46px 10px;
+        }
+
+        #loading::before {
+            content: "";
+            display: block;
+            width: 26px;
+            height: 26px;
+            margin: 0 auto 14px;
+            border-radius: 50%;
+            border: 3px solid var(--tab-inactive-bg);
+            border-top-color: var(--accent-solid);
+            animation: spin 0.8s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* ---------- Results ---------- */
+
+        #result {
+            display: none;
+            text-align: left;
+            padding-bottom: 14px;
+        }
+
+        .greeting {
+            margin: 2px 0 14px;
+            font-size: 17px;
+            font-weight: 700;
+            text-align: center;
+            color: var(--text-main);
+        }
+
+        .greeting .wave {
+            display: inline-block;
+        }
+
+        .tabs {
+            display: flex;
+            gap: 6px;
+            background: var(--tab-inactive-bg);
+            padding: 4px;
+            border-radius: 30px;
+            margin-bottom: 12px;
+        }
+
+        .tab-btn {
+            flex: 1;
+            border: none;
+            background: transparent;
+            padding: 8px 4px;
+            border-radius: 22px;
+            font-size: 12.5px;
+            font-weight: 700;
+            color: var(--text-muted);
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 2px;
+            transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+        }
+
+        .tab-btn .tab-count {
+            font-size: 10.5px;
+            font-weight: 600;
+            opacity: 0.85;
+        }
+
+        .tab-btn.active {
+            background: linear-gradient(135deg, var(--accent-start), var(--accent-end));
+            color: #ffffff;
+            box-shadow: 0 4px 10px rgba(88, 84, 233, 0.35);
+        }
+
+        .tab-btn.active .tab-count {
+            color: #ffffff;
+            opacity: 0.9;
+        }
+
+        .panels {
+            background: var(--card-bg);
+            border-radius: 16px;
+            padding: 8px;
+            box-shadow: 0 2px 10px rgba(20, 20, 40, 0.06);
+        }
+
+        .list-panel {
+            display: none;
+            list-style: none;
+            margin: 0;
+            padding: 0;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+
+        .list-panel.active {
+            display: block;
+        }
+
+        .list-panel::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .list-panel::-webkit-scrollbar-thumb {
+            background: var(--tab-inactive-bg);
+            border-radius: 10px;
+        }
+
+        .list-panel .empty-state {
+            display: block;
+            text-align: center;
+            padding: 26px 10px;
+            font-size: 13px;
+            color: var(--text-muted);
+        }
+
+        .user-row {
+            margin: 0 0 6px;
+        }
+
+        .user-row:last-child {
+            margin-bottom: 0;
+        }
+
+        .user-row-link {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: var(--row-bg);
+            border-radius: 14px;
+            padding: 8px 10px;
+            transition: background 0.12s ease;
+        }
+
+        .user-row-link:hover {
+            background: var(--row-bg-hover);
+        }
+
+        .user-row-main {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex: 1;
+            min-width: 0;
+            text-decoration: none;
+            color: inherit;
+        }
+
+        .unfollow-btn {
+            flex: 0 0 auto;
+            border: 1.5px solid #e0578a;
+            background: transparent;
+            color: #e0578a;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 6px 12px;
+            border-radius: 20px;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: background 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+        }
+
+        .unfollow-btn:hover:not(:disabled) {
+            background: #e0578a;
+            color: #ffffff;
+        }
+
+        .unfollow-btn:disabled {
+            cursor: default;
+            opacity: 0.6;
+            border-color: var(--tab-inactive-bg);
+            color: var(--text-muted);
+        }
+
+        .unfollow-btn.done {
+            border-color: #2fb380;
+            color: #2fb380;
+            opacity: 1;
+        }
+
+        .avatar {
+            position: relative;
+            flex: 0 0 34px;
+            width: 34px;
+            height: 34px;
+            border-radius: 50%;
+            overflow: hidden;
+            background: linear-gradient(135deg, var(--accent-start), var(--accent-end));
+            color: #ffffff;
+            font-size: 13px;
+            font-weight: 700;
+            text-transform: uppercase;
+        }
+
+        .avatar-img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+
+        .avatar-fallback {
+            width: 100%;
+            height: 100%;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .user-info {
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            line-height: 1.25;
+        }
+
+        .full-name {
+            font-size: 13px;
+            font-weight: 700;
+            color: var(--text-main);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .username {
+            font-size: 11.5px;
+            font-weight: 500;
+            color: var(--text-muted);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .arrow {
+            flex: 0 0 auto;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            background: rgba(91, 108, 240, 0.12);
+            color: var(--accent-solid);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .arrow svg {
+            width: 12px;
+            height: 12px;
+        }
+
+        /* ---------- Footer ---------- */
+
+        footer {
+            position: relative;
+            width: 100%;
+            font-size: 11px;
+            color: var(--text-muted);
+            padding: 10px 14px;
+            box-sizing: border-box;
+            background: var(--card-bg);
+            border-top: 1px solid var(--tab-inactive-bg);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        footer a {
+            text-decoration: none;
+            color: var(--accent-solid);
+            font-weight: 600;
+        }
+
+        footer a:hover {
+            text-decoration: underline;
+        }
+
+        .share-icon {
+            position: absolute;
+            right: 14px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 16px;
+            height: 16px;
+            cursor: pointer;
+            opacity: 0.7;
+            transition: opacity 0.12s ease;
+        }
+
+        .share-icon:hover {
+            opacity: 1;
+        }
+
+        .share-popup {
+            display: none;
+            position: absolute;
+            right: 14px;
+            bottom: 42px;
+            background-color: var(--card-bg);
+            border: 1px solid var(--tab-inactive-bg);
+            border-radius: 10px;
+            padding: 10px;
+            width: 170px;
+            box-shadow: 0 6px 20px rgba(20, 20, 40, 0.14);
+            z-index: 1000;
+        }
+
+        .share-popup ul {
+            list-style-type: none;
+            padding: 0;
+            margin: 0;
+        }
+
+        .share-popup li {
+            margin-bottom: 8px;
+        }
+
+        .share-popup li:last-child {
+            margin-bottom: 0;
+        }
+
+        .share-popup li a {
+            text-decoration: none;
+            color: var(--text-main);
+            display: flex;
+            align-items: center;
+            font-weight: 600;
+            font-size: 12px;
+        }
+
+        .share-popup li a:hover {
+            color: var(--accent-solid);
+        }
+
+        .share-popup li img {
+            width: 18px;
+            height: 18px;
+            margin-right: 8px;
+        }
+
+
+        /* ---------- Start choice ---------- */
+        #start-screen { padding: 10px 2px 18px; }
+        .start-logo { width: 46px; height: 46px; margin: 8px auto 10px; display: block; }
+        .start-title { font-size: 15px; font-weight: 700; margin-bottom: 14px; }
+        .choice-btn {
+            width: 100%; padding: 11px 12px; font: inherit; font-size: 14px; font-weight: 600;
+            border: none; border-radius: 12px; cursor: pointer; color: #fff;
+            background: linear-gradient(90deg, var(--accent-start), var(--accent-end));
+            box-shadow: 0 6px 16px rgba(88, 84, 233, 0.22);
+        }
+        .choice-btn:hover { filter: brightness(1.05); }
+        #start-error {
+            display: none; margin-top: 12px; padding: 9px 10px; border-radius: 10px;
+            background: #fdecef; color: #c0263f; font-size: 12.5px; text-align: left;
+            white-space: pre-line; word-break: break-word;
+        }
+
+        /* ---------- Progress ---------- */
+        #progress-screen { display: none; padding: 34px 6px 30px; }
+        #progress-title { font-size: 14.5px; font-weight: 600; margin-bottom: 14px; }
+        .progress-track {
+            height: 10px; border-radius: 10px; background: var(--tab-inactive-bg);
+            overflow: hidden; position: relative;
+        }
+        #progress-fill {
+            height: 100%; width: 0; border-radius: 10px;
+            background: linear-gradient(90deg, var(--accent-start), var(--accent-end));
+            transition: width 0.3s ease;
+        }
+        #progress-fill.indeterminate {
+            width: 35% !important; position: absolute; left: -35%;
+            animation: slide 1.2s ease-in-out infinite;
+        }
+        @keyframes slide { to { left: 100%; } }
+        #progress-pct { margin-top: 8px; font-size: 13px; font-weight: 700; color: var(--accent-solid); min-height: 16px; }
+        #progress-detail { margin-top: 4px; font-size: 12px; color: var(--text-muted); white-space: pre-line; }
+
+        /* ---------- Result header ---------- */
+        .result-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+        .link-btn {
+            padding: 0; border: none; background: none; font: inherit; font-size: 12.5px;
+            font-weight: 600; color: var(--accent-solid); cursor: pointer;
+        }
+        #result-meta { text-align: center; font-size: 11.5px; color: var(--text-muted); margin: -8px 0 12px; white-space: pre-line; }
+        #partial-warning {
+            display: none; margin: 0 0 10px; padding: 7px 9px; border-radius: 9px;
+            background: #fff6e0; color: #8a5a00; font-size: 12px;
+        }
+    
+        #diag { margin: 0 0 10px; font-size: 11.5px; color: var(--text-muted); }
+        #diag summary { cursor: pointer; display: flex; justify-content: space-between; }
+        #diag-copy { font-size: 11.5px; }
+        #diag-text {
+            margin: 6px 0 0; padding: 8px; border-radius: 8px; background: var(--card-bg);
+            white-space: pre-wrap; word-break: break-word; font-size: 10.5px; line-height: 1.4;
+            max-height: 160px; overflow: auto; text-align: left;
+        }
+    
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div id="start-screen">
+            <img class="start-logo" src="images/instagram.png" alt="">
+            <div class="start-title">See who doesn't follow you back</div>
+            <button id="check-self" class="choice-btn" type="button">Check my account</button>
+            <div id="start-error"></div>
+        </div>
+
+        <div id="progress-screen">
+            <div id="progress-title">Connecting to Instagram…</div>
+            <div class="progress-track"><div id="progress-fill"></div></div>
+            <div id="progress-pct"></div>
+            <div id="progress-detail"></div>
+        </div>
+
+        <div id="result">
+            <div class="result-top">
+                <button id="new-check" class="link-btn" type="button">&larr; New check</button>
+                <button id="refresh" class="link-btn" type="button">Refresh &#8635;</button>
+            </div>
+            <h1 class="greeting" id="username-greeting">Hello!</h1>
+            <div id="result-meta"></div>
+            <div id="partial-warning">Instagram stopped part-way, so these lists may be incomplete. Try Refresh in a few minutes.</div>
+            
+
+            <div class="tabs">
+                <button class="tab-btn active" data-panel="fans-content">
+                    Fans <span class="tab-count" id="fans-count">0</span>
+                </button>
+                <button class="tab-btn" data-panel="mutuals-content">
+                    Mutuals <span class="tab-count" id="mutuals-count">0</span>
+                </button>
+                <button class="tab-btn" data-panel="ghosts-content">
+                    Ghosts <span class="tab-count" id="ghosts-count">0</span>
+                </button>
+            </div>
+
+            <div class="panels">
+                <ul class="list-panel active" id="fans-content"></ul>
+                <ul class="list-panel" id="mutuals-content"></ul>
+                <ul class="list-panel" id="ghosts-content"></ul>
+            </div>
+        </div>
+    </div>
+    
+    <script src="popup.js"></script>
+</body>
+</html>
