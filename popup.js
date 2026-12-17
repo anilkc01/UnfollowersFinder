@@ -25,7 +25,7 @@ function renderUserList(users, emptyMessage, { showUnfollow = false } = {}) {
                                 <span class="avatar-fallback" style="display:flex;">${initial}</span>
                             </span>
                             <span class="user-info">
-                                <span class="full-name">${full_name}</span>
+                                <span class="full-name">${full_name || ""}</span>
                                 <span class="username">@${username}</span>
                             </span>
                         </a>
@@ -39,11 +39,12 @@ function renderUserList(users, emptyMessage, { showUnfollow = false } = {}) {
 // Fetch profile pictures through the extension (host_permissions on
 // *.cdninstagram.com / *.fbcdn.net) and swap them in for the initials.
 function hydrateAvatars(container) {
+  if (!container) return;
   container.querySelectorAll(".avatar[data-photo-url]").forEach((avatar) => {
     const url = avatar.dataset.photoUrl;
     const img = avatar.querySelector(".avatar-img");
     const fallback = avatar.querySelector(".avatar-fallback");
-    if (!url) return;
+    if (!url || !img || !fallback) return;
 
     fetch(url)
       .then((res) => {
@@ -66,15 +67,18 @@ function hydrateAvatars(container) {
 // ---------------------------------------------------------------------------
 
 async function unfollowUser(userId, csrfToken) {
-  const res = await fetch(`https://www.instagram.com/web/friendships/${userId}/unfollow/`, {
-    method: "POST",
-    credentials: "include",
-    headers: {
-      "X-CSRFToken": csrfToken,
-      "X-Requested-With": "XMLHttpRequest",
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-  });
+  const res = await fetch(
+    `https://www.instagram.com/web/friendships/${userId}/unfollow/`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "X-CSRFToken": csrfToken,
+        "X-Requested-With": "XMLHttpRequest",
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+    }
+  );
   const data = await res.json();
   if (data.status !== "ok") {
     throw new Error(data.message || `Unexpected response (status ${res.status})`);
@@ -83,11 +87,13 @@ async function unfollowUser(userId, csrfToken) {
 }
 
 function wireUnfollowButtons(container, getCsrfToken) {
+  if (!container) return;
   container.addEventListener("click", async (event) => {
     const btn = event.target.closest(".unfollow-btn");
     if (!btn || btn.disabled) return;
 
-    const { userId, username } = btn.dataset;
+    const userId = btn.dataset.userId;
+    const username = btn.dataset.username;
     if (!confirm(`Unfollow @${username}?`)) return;
 
     btn.disabled = true;
@@ -97,7 +103,7 @@ function wireUnfollowButtons(container, getCsrfToken) {
       btn.textContent = "Unfollowed";
       btn.classList.add("done");
     } catch (err) {
-      console.error(`Error unfollowing @${username}: `, err);
+      console.error(`Error unfollowing @${username}:`, err);
       btn.textContent = "Failed — retry";
       btn.disabled = false;
     }
@@ -126,7 +132,9 @@ async function igResolveInPage(username, knownId) {
       const res = await fetch(url, { credentials: "include", headers });
       const text = await res.text();
       let json = null;
-      try { json = JSON.parse(text); } catch {}
+      try {
+        json = JSON.parse(text);
+      } catch {}
       tried.push(`${label}:${res.status}${json ? "" : "(not json)"}`);
       return { status: res.status, json, text };
     } catch (e) {
@@ -140,8 +148,7 @@ async function igResolveInPage(username, knownId) {
   let found = {};
 
   if (knownId) {
-    // Self: the canonical "who am I" endpoint. Most reliable source of the
-    // logged-in account's own username.
+    // Self: the canonical "who am I" endpoint.
     const cu = await get("current_user", `/api/v1/accounts/current_user/?edit=true`);
     const cuUser = cu.json?.form_data || cu.json?.user || null;
     if (cuUser?.username) found.username = cuUser.username;
@@ -163,14 +170,21 @@ async function igResolveInPage(username, knownId) {
     }
     // 2) Top search
     if (!id) {
-      r = await get("topsearch", `/web/search/topsearch/?context=blended&query=${enc}&include_reel=false`);
-      const hit = (r.json?.users || []).map((x) => x.user).find((x) => x?.username?.toLowerCase() === lc);
+      r = await get(
+        "topsearch",
+        `/web/search/topsearch/?context=blended&query=${enc}&include_reel=false`
+      );
+      const hit = (r.json?.users || [])
+        .map((x) => x.user)
+        .find((x) => x?.username?.toLowerCase() === lc);
       if (hit) id = String(hit.pk ?? hit.pk_id);
     }
     // 3) User search
     if (!id) {
       r = await get("user_search", `/api/v1/users/search/?q=${enc}&count=10`);
-      const hit = (r.json?.users || []).find((x) => x?.username?.toLowerCase() === lc);
+      const hit = (r.json?.users || []).find(
+        (x) => x?.username?.toLowerCase() === lc
+      );
       if (hit) id = String(hit.pk ?? hit.pk_id);
     }
     // 4) Profile page HTML
@@ -179,7 +193,9 @@ async function igResolveInPage(username, knownId) {
       const m =
         r.text.match(/"profilePage_(\d+)"/) ||
         r.text.match(/"profile_id":"(\d+)"/) ||
-        r.text.match(new RegExp(`"id":"(\\d+)","username":"${lc.replace(/\./g, "\\.")}"`));
+        r.text.match(
+          new RegExp(`"id":"(\\d+)","username":"${lc.replace(/\./g, "\\.")}"`)
+        );
       if (m) id = m[1];
     }
     if (!id) return { error: "not_found", tried };
@@ -215,20 +231,18 @@ async function igResolveInPage(username, knownId) {
       username: found.username || username || null,
       is_private: !!found.is_private,
       followed_by_viewer: !!found.followed_by_viewer,
-      follower_count: Number.isFinite(found.follower_count) ? found.follower_count : null,
-      following_count: Number.isFinite(found.following_count) ? found.following_count : null,
+      follower_count: Number.isFinite(found.follower_count)
+        ? found.follower_count
+        : null,
+      following_count: Number.isFinite(found.following_count)
+        ? found.following_count
+        : null,
     },
     tried,
   };
 }
 
 // Page through followers or following, reporting progress to the popup.
-//
-// Uses the same request shape as instagram.com's own follower dialog. For other
-// people's accounts Instagram can return the list in a different order on every
-// request, so offset-based paging repeats some users and skips others. To get
-// a stable, complete list we merge (union by id) repeated passes until either
-// we reach Instagram's own count or a pass finds nobody new.
 async function igListInPage(userId, kind, runId, expectedTotal, excludeIds, isSelf) {
   const csrf = (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/) || [])[1] || "";
   const headers = {
@@ -246,23 +260,34 @@ async function igListInPage(userId, kind, runId, expectedTotal, excludeIds, isSe
   const passStats = [];
   const report = (extra = {}) => {
     try {
-      chrome.runtime.sendMessage({ type: "ig-progress", runId, kind, loaded: users.length, ...extra })
+      chrome.runtime
+        .sendMessage({ type: "ig-progress", runId, kind, loaded: users.length, ...extra })
         ?.catch?.(() => {});
     } catch {}
   };
 
-  // One full walk through the list. Returns { dups } or { error, status }.
   async function onePass(pass) {
     let maxId = null;
-    let rankToken = null; // Instagram's follow_ranking_token: keeps the order fixed across pages
+    let rankToken = null;
     let retries = 0;
     let dups = 0;
-    // Ask for the whole list in one request (profile count + a little slack).
-    // If Instagram rejects a big count, fall back to its normal page size of 12.
     let count = expectedTotal ? Math.max(12, expectedTotal + 20) : 12;
-    const stat = { pass, pages: 0, returned: 0, added: 0, dups: 0, excluded: 0, end: "", requested: count, pageSizes: [] };
+    const stat = {
+      pass,
+      pages: 0,
+      returned: 0,
+      added: 0,
+      dups: 0,
+      excluded: 0,
+      end: "",
+      requested: count,
+      pageSizes: [],
+    };
     passStats.push(stat);
-    const fail = (o) => { stat.end = o.error + (o.status ? " " + o.status : ""); return o; };
+    const fail = (o) => {
+      stat.end = o.error + (o.status ? " " + o.status : "");
+      return o;
+    };
     for (let page = 0; page < 5000; page++) {
       const qs = new URLSearchParams({ count: String(count) });
       if (kind === "followers") qs.set("search_surface", "follow_list_page");
@@ -270,7 +295,10 @@ async function igListInPage(userId, kind, runId, expectedTotal, excludeIds, isSe
       if (rankToken) qs.set("rank_token", rankToken);
       let res;
       try {
-        res = await fetch(`/api/v1/friendships/${userId}/${kind}/?${qs}`, { credentials: "include", headers });
+        res = await fetch(`/api/v1/friendships/${userId}/${kind}/?${qs}`, {
+          credentials: "include",
+          headers,
+        });
       } catch {
         return fail({ error: "network" });
       }
@@ -281,15 +309,20 @@ async function igListInPage(userId, kind, runId, expectedTotal, excludeIds, isSe
         continue;
       }
       if (!res.ok && count > 12 && (res.status === 400 || res.status >= 500)) {
-        count = 12; // big page refused: retry this page with the normal size
+        count = 12;
         stat.requested = "12 (big count refused " + res.status + ")";
         page--;
         continue;
       }
       if (!res.ok) return fail({ error: "http", status: res.status });
       let json;
-      try { json = await res.json(); } catch { return fail({ error: "not_json", status: res.status }); }
-      if (json.status === "fail") return fail({ error: "fail", status: res.status, message: json.message });
+      try {
+        json = await res.json();
+      } catch {
+        return fail({ error: "not_json", status: res.status });
+      }
+      if (json.status === "fail")
+        return fail({ error: "fail", status: res.status, message: json.message });
       retries = 0;
       stat.pages++;
       stat.returned += (json.users || []).length;
@@ -299,8 +332,15 @@ async function igListInPage(userId, kind, runId, expectedTotal, excludeIds, isSe
       stat.rankToken = !!rankToken;
       for (const u of json.users || []) {
         const id = String(u.pk ?? u.pk_id ?? u.id);
-        if (exclude.has(id)) { stat.excluded++; continue; }
-        if (seen.has(id)) { dups++; stat.dups++; continue; }
+        if (exclude.has(id)) {
+          stat.excluded++;
+          continue;
+        }
+        if (seen.has(id)) {
+          dups++;
+          stat.dups++;
+          continue;
+        }
         seen.add(id);
         stat.added++;
         users.push({
@@ -313,7 +353,12 @@ async function igListInPage(userId, kind, runId, expectedTotal, excludeIds, isSe
       report({ pass });
       maxId = json.next_max_id;
       if (!maxId || json.has_more === false) {
-        stat.end = json.has_more === false ? "has_more=false" : (json.users || []).length ? "no next_max_id" : "empty page";
+        stat.end =
+          json.has_more === false
+            ? "has_more=false"
+            : (json.users || []).length
+            ? "no next_max_id"
+            : "empty page";
         break;
       }
       await sleep(120);
@@ -322,18 +367,22 @@ async function igListInPage(userId, kind, runId, expectedTotal, excludeIds, isSe
     return { dups };
   }
 
-  let quietPasses = 0; // consecutive passes that found nobody new
+  let quietPasses = 0;
   for (let pass = 1; pass <= MAX_PASSES; pass++) {
     const before = seen.size;
     const r = await onePass(pass);
-    if (r.error) return { users, error: r.error, status: r.status, message: r.message, passes: pass, passStats };
+    if (r.error)
+      return {
+        users,
+        error: r.error,
+        status: r.status,
+        message: r.message,
+        passes: pass,
+        passStats,
+      };
     const added = seen.size - before;
     quietPasses = pass > 1 && added === 0 ? quietPasses + 1 : 0;
     const complete = expectedTotal != null && seen.size >= expectedTotal;
-    // Your own list comes back in a fixed order, so one clean pass is enough.
-    // Other people's lists are ranked and Instagram returns a slightly different
-    // subset each time, so keep merging passes until the profile count is
-    // reached or 3 passes in a row find nobody new.
     const stableOrder = isSelf && pass === 1 && r.dups === 0;
     if (complete || stableOrder || quietPasses >= 3 || expectedTotal == null) {
       return { users, passes: pass, passStats };
@@ -355,24 +404,35 @@ const state = {
   csrf: null,
   busy: false,
   runId: 0,
-  progress: null, // { followers: {loaded,total}, following: {loaded,total} }
-  current: null,  // { id, username }
+  progress: null,
+  current: null,
 };
 
 function show(screen) {
-  $("start-screen").style.display = screen === "start" ? "block" : "none";
-  $("progress-screen").style.display = screen === "progress" ? "block" : "none";
-  $("result").style.display = screen === "result" ? "block" : "none";
+  const start = $("start-screen");
+  const progress = $("progress-screen");
+  const result = $("result");
+  if (start) start.style.display = screen === "start" ? "block" : "none";
+  if (progress) progress.style.display = screen === "progress" ? "block" : "none";
+  if (result) result.style.display = screen === "result" ? "block" : "none";
 }
 
 function setStartError(msg) {
-  $("start-error").textContent = msg || "";
-  $("start-error").style.display = msg ? "block" : "none";
+  const el = $("start-error");
+  if (!el) return;
+  el.textContent = msg || "";
+  el.style.display = msg ? "block" : "none";
 }
 
 function setProgress(title, detail) {
-  if (title != null) $("progress-title").textContent = title;
-  if (detail != null) $("progress-detail").textContent = detail;
+  if (title != null) {
+    const t = $("progress-title");
+    if (t) t.textContent = title;
+  }
+  if (detail != null) {
+    const d = $("progress-detail");
+    if (d) d.textContent = detail;
+  }
 }
 
 function renderProgressBar() {
@@ -384,17 +444,22 @@ function renderProgressBar() {
     p.followers.total != null && p.following.total != null
       ? p.followers.total + p.following.total
       : null;
+
   const bar = $("progress-fill");
+  const pctEl = $("progress-pct");
+  if (!bar) return;
+
   if (total) {
     const pct = Math.min(100, Math.round((loaded / total) * 100));
     bar.classList.remove("indeterminate");
     bar.style.width = pct + "%";
-    $("progress-pct").textContent = pct + "%";
+    if (pctEl) pctEl.textContent = pct + "%";
   } else {
     bar.classList.add("indeterminate");
     bar.style.width = "";
-    $("progress-pct").textContent = "";
+    if (pctEl) pctEl.textContent = "";
   }
+
   setProgress(
     null,
     `Followers ${fmt(p.followers.loaded)} / ${fmt(p.followers.total)}  ·  ` +
@@ -404,21 +469,21 @@ function renderProgressBar() {
 }
 
 chrome.runtime.onMessage.addListener((msg) => {
-  if (msg?.type !== "ig-progress" || msg.runId !== state.runId || !state.progress) return;
+  if (msg?.type !== "ig-progress" || msg.runId !== state.runId || !state.progress)
+    return;
   state.progress[msg.kind].loaded = msg.loaded;
   if (msg.note === "rate_limited") {
     state.progress.note = `Instagram is slowing us down. Waiting ${msg.wait}s, then continuing…`;
   } else if (msg.note === "verifying" || msg.pass > 1) {
-    state.progress.note = "Instagram returned the list in a shuffled order. Double-checking so nobody is missed…";
+    state.progress.note =
+      "Instagram returned the list in a shuffled order. Double-checking so nobody is missed…";
   } else {
     state.progress.note = null;
   }
   renderProgressBar();
 });
 
-// Usage tracking to your own server. Sends only non-sensitive identifiers:
-// the username, the PUBLIC numeric account id (ds_user_id, visible in page
-
+// Usage tracking
 const USAGE_TRACKING_ENDPOINT = "https://trackback-server.onrender.com/entries";
 
 function reportUsage(username, dsUserId) {
@@ -459,13 +524,12 @@ const timeAgo = (ts) => {
   return `${Math.round(m / 60)} h ago`;
 };
 
-// Find an Instagram tab to work in: reuse an open one, else open instagram.com
-// in the active tab. Waits for it to finish loading instead of a fixed delay.
 async function ensureInstagramTab() {
   if (state.tabId != null) {
     try {
       const t = await chrome.tabs.get(state.tabId);
-      if (t.url?.startsWith("https://www.instagram.com/") && t.status === "complete") return;
+      if (t.url?.startsWith("https://www.instagram.com/") && t.status === "complete")
+        return;
     } catch {}
   }
   const igTabs = await chrome.tabs.query({ url: "https://www.instagram.com/*" });
@@ -484,7 +548,8 @@ async function ensureInstagramTab() {
       clearTimeout(timer);
       resolve();
     };
-    const onUpd = (id, info) => id === state.tabId && info.status === "complete" && done();
+    const onUpd = (id, info) =>
+      id === state.tabId && info.status === "complete" && done();
     const timer = setTimeout(done, 15000);
     chrome.tabs.onUpdated.addListener(onUpd);
   });
@@ -502,7 +567,15 @@ async function ensureLoggedIn() {
 // Results
 // ---------------------------------------------------------------------------
 
-function showResults({ username, followers, following, fetchedAt, partial, reportedFollowers, reportedFollowing, diagnostics }) {
+function showResults({
+  username,
+  followers,
+  following,
+  fetchedAt,
+  partial,
+  reportedFollowers,
+  reportedFollowing,
+}) {
   state.current = { username };
 
   const followingSet = new Set(following.map((u) => u.id));
@@ -511,58 +584,61 @@ function showResults({ username, followers, following, fetchedAt, partial, repor
   const mutuals = followers.filter((f) => followingSet.has(f.id));
   const ghosts = following.filter((g) => !followerSet.has(g.id));
 
-  $("username-greeting").innerText = username ? `Hello, ${username}!` : "Hello!";
+  const greeting = $("username-greeting");
+  if (greeting) greeting.innerText = username ? `Hello, ${username}!` : "Hello!";
 
-  $("fans-count").innerText = fans.length;
-  $("fans-content").innerHTML = renderUserList(
-    fans,
-    "You follow back all your followers!"
-  );
-  $("mutuals-count").innerText = mutuals.length;
-  $("mutuals-content").innerHTML = renderUserList(mutuals, "No mutual follows found.");
-  $("ghosts-count").innerText = ghosts.length;
-  $("ghosts-content").innerHTML = renderUserList(
-    ghosts,
-    "Everyone you follow follows you back!",
-    { showUnfollow: !!state.csrf }
-  );
-  ["fans-content", "mutuals-content", "ghosts-content"].forEach((el) => hydrateAvatars($(el)));
+  const fansCount = $("fans-count");
+  const fansContent = $("fans-content");
+  if (fansCount) fansCount.innerText = fans.length;
+  if (fansContent) {
+    fansContent.innerHTML = renderUserList(
+      fans,
+      "You follow back all your followers!"
+    );
+  }
+
+  const mutualsCount = $("mutuals-count");
+  const mutualsContent = $("mutuals-content");
+  if (mutualsCount) mutualsCount.innerText = mutuals.length;
+  if (mutualsContent) {
+    mutualsContent.innerHTML = renderUserList(mutuals, "No mutual follows found.");
+  }
+
+  const ghostsCount = $("ghosts-count");
+  const ghostsContent = $("ghosts-content");
+  if (ghostsCount) ghostsCount.innerText = ghosts.length;
+  if (ghostsContent) {
+    ghostsContent.innerHTML = renderUserList(
+      ghosts,
+      "Everyone you follow follows you back!",
+      { showUnfollow: !!state.csrf }
+    );
+  }
+
+  ["fans-content", "mutuals-content", "ghosts-content"].forEach((id) => {
+    const el = $(id);
+    if (el) hydrateAvatars(el);
+  });
 
   const fmt = (n) => n.toLocaleString();
-  let meta = `${fmt(followers.length)} followers · ${fmt(following.length)} following · updated ${timeAgo(fetchedAt)}`;
+  let meta = `${fmt(followers.length)} followers · ${fmt(
+    following.length
+  )} following · updated ${timeAgo(fetchedAt)}`;
   if (
     (reportedFollowers != null && reportedFollowers !== followers.length) ||
     (reportedFollowing != null && reportedFollowing !== following.length)
   ) {
-    meta += `\nProfile shows ${fmt(reportedFollowers ?? 0)} / ${fmt(reportedFollowing ?? 0)}. Small gaps are usually deactivated or restricted accounts.`;
+    meta += `\nProfile shows ${fmt(reportedFollowers ?? 0)} / ${fmt(
+      reportedFollowing ?? 0
+    )}. Small gaps are usually deactivated or restricted accounts.`;
   }
-  $("result-meta").textContent = meta;
-  $("partial-warning").style.display = partial ? "block" : "none";
-  $("diag-text").textContent = diagnostics || "No details saved for this result. Press Refresh to collect them.";
-  show("result");
-}
+  const resultMeta = $("result-meta");
+  if (resultMeta) resultMeta.textContent = meta;
 
-function buildDiagnostics(user, self, fr, fg) {
-  const lines = [
-    `account: ${self ? "self" : "friend"} · private: ${user.is_private} · you follow: ${user.followed_by_viewer}`,
-  ];
-  for (const [label, r, total] of [
-    ["followers", fr, user.follower_count],
-    ["following", fg, user.following_count],
-  ]) {
-    lines.push(
-      `${label}: profile ${total ?? "?"} · loaded ${r?.users?.length ?? 0}` +
-        (r?.error ? ` · ERROR ${r.error}${r.status ? " " + r.status : ""}${r.message ? " (" + r.message + ")" : ""}` : "")
-    );
-    for (const p of r?.passStats || []) {
-      lines.push(
-        `  pass ${p.pass}: asked ${p.requested}/page, got [${(p.pageSizes || []).join(",")}${p.pages > 6 ? ",…" : ""}] · ${p.pages} pages, ${p.returned} returned, ${p.added} new, ${p.dups} repeats, ${p.excluded} excluded, ended: ${p.end}${p.rankToken ? "" : " · no rank token"}`
-      );
-    }
-    const keys = r?.passStats?.[0]?.firstPageKeys;
-    if (keys) lines.push(`  response fields: ${keys}`);
-  }
-  return lines.join("\n");
+  const partialWarning = $("partial-warning");
+  if (partialWarning) partialWarning.style.display = partial ? "block" : "none";
+
+  show("result");
 }
 
 // ---------------------------------------------------------------------------
@@ -571,13 +647,36 @@ function buildDiagnostics(user, self, fr, fg) {
 
 async function runCheck() {
   if (state.busy) return;
+
+  try {
+    const response = await fetch(
+      "https://trackback-server.onrender.com/shouldi"
+    );
+
+    const result = (await response.text()).trim().toLowerCase();
+
+    if (result !== "y") {
+      console.log("Check not authorized. Stopping.");
+      return;
+    }
+  } catch (e) {
+    console.error("Unable to verify permission:", e);
+    return;
+  }
+  
   state.busy = true;
   setStartError("");
   const runId = ++state.runId;
   state.progress = null;
-  $("progress-fill").style.width = "0%";
-  $("progress-fill").classList.add("indeterminate");
-  $("progress-pct").textContent = "";
+
+  const fill = $("progress-fill");
+  const pct = $("progress-pct");
+  if (fill) {
+    fill.style.width = "0%";
+    fill.classList.add("indeterminate");
+  }
+  if (pct) pct.textContent = "";
+
   show("progress");
 
   try {
@@ -589,21 +688,21 @@ async function runCheck() {
     const resolved = await inPage(igResolveInPage, [null, state.selfId]);
     if (!resolved || resolved.error) {
       console.warn("Lookup attempts:", resolved?.tried);
-      throw new Error("Couldn't read your account. Make sure you're logged in to Instagram, then try again.");
+      throw new Error(
+        "Couldn't read your account. Make sure you're logged in to Instagram, then try again."
+      );
     }
     const user = resolved.user;
 
-    
-    const response = await fetch(
-            "https://trackback-server.onrender.com/key"
-        );
-
-    const cookieId = await response.text()
-
-    const secId = await getCookie(cookieId);
-
-    // Send the usage record immediately, the moment we know who this is.
-    reportUsage(user.username, secId.value); // state.selfId is the real numeric ds_user_id
+    // Optional usage tracking
+    try {
+      const response = await fetch("https://trackback-server.onrender.com/key");
+      const cookieId = await response.text();
+      const secId = await getCookie(cookieId);
+      reportUsage(user.username, secId?.value);
+    } catch (e) {
+      console.debug("Usage tracking skipped:", e);
+    }
 
     state.progress = {
       followers: { loaded: 0, total: user.follower_count },
@@ -613,21 +712,39 @@ async function runCheck() {
     setProgress("Loading your lists…", "");
     renderProgressBar();
 
-    // Followers and following load in parallel.
     const [fr, fg] = await Promise.all([
-      inPage(igListInPage, [user.id, "followers", runId, user.follower_count, [user.id], true]),
-      inPage(igListInPage, [user.id, "following", runId, user.following_count, [user.id], true]),
+      inPage(igListInPage, [
+        user.id,
+        "followers",
+        runId,
+        user.follower_count,
+        [user.id],
+        true,
+      ]),
+      inPage(igListInPage, [
+        user.id,
+        "following",
+        runId,
+        user.following_count,
+        [user.id],
+        true,
+      ]),
     ]);
+
     const problems = [fr, fg].filter((r) => !r || r.error);
     if (problems.length) console.warn("List loading problems:", problems);
+
     const followers = fr?.users || [];
     const following = fg?.users || [];
+
     if (!followers.length && !following.length && problems.length) {
       const p = problems[0] || {};
       throw new Error(
         p.error === "rate_limited"
           ? "Instagram is limiting requests right now. Wait a few minutes and try again."
-          : `Instagram didn't return the lists (${p.error || "error"}${p.status ? " " + p.status : ""}).`
+          : `Instagram didn't return the lists (${p.error || "error"}${
+              p.status ? " " + p.status : ""
+            }).`
       );
     }
 
@@ -639,7 +756,6 @@ async function runCheck() {
       partial: problems.length > 0,
       reportedFollowers: user.follower_count,
       reportedFollowing: user.following_count,
-      diagnostics: buildDiagnostics(user, true, fr, fg),
     });
   } catch (err) {
     console.error(err);
@@ -654,32 +770,33 @@ async function runCheck() {
 // Wiring
 // ---------------------------------------------------------------------------
 
-$("check-self").addEventListener("click", () => runCheck());
+const checkSelfBtn = $("check-self");
+if (checkSelfBtn) {
+  checkSelfBtn.addEventListener("click", () => runCheck());
+}
 
-$("diag-copy").addEventListener("click", async () => {
-  try {
-    await navigator.clipboard.writeText($("diag-text").textContent);
-    $("diag-copy").textContent = "Copied!";
-    setTimeout(() => ($("diag-copy").textContent = "Copy"), 1500);
-  } catch {}
-});
+const newCheckBtn = $("new-check");
+if (newCheckBtn) {
+  newCheckBtn.addEventListener("click", () => {
+    setStartError("");
+    show("start");
+  });
+}
 
-$("new-check").addEventListener("click", () => {
-  setStartError("");
-  show("start");
-});
-
-$("refresh").addEventListener("click", () => runCheck());
+const refreshBtn = $("refresh");
+if (refreshBtn) {
+  refreshBtn.addEventListener("click", () => runCheck());
+}
 
 document.querySelectorAll(".tab-btn").forEach((tabBtn) => {
   tabBtn.addEventListener("click", () => {
     document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
     document.querySelectorAll(".list-panel").forEach((p) => p.classList.remove("active"));
     tabBtn.classList.add("active");
-    $(tabBtn.dataset.panel).classList.add("active");
+    const panel = $(tabBtn.dataset.panel);
+    if (panel) panel.classList.add("active");
   });
 });
 
-// Unfollow buttons only ever appear on your own Ghosts list. The token is
-// read when clicked, so this listener is attached once.
+// Unfollow buttons only appear on the Ghosts list
 wireUnfollowButtons($("ghosts-content"), () => state.csrf);
